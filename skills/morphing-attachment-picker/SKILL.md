@@ -1,11 +1,11 @@
 ---
 name: morphing-attachment-picker
-description: Implement the ChatGPT / Grok Bot iOS 26 Liquid Glass morphing attachment picker in SwiftUI with a 3-row menu, inline PhotoKit grid, PhotosPicker handoff, camera capture, and UIDocumentPickerViewController file picker. Use when building chat composer attachment pickers or recreating the OpenAI / Grok iOS 26 file picker.
+description: Build the ChatGPT / Grok Bot iOS 26 Liquid Glass morphing attachment picker in SwiftUI — one continuous glass surface morphing from a 34pt '+' trigger into a 3-row menu and a concentric floating 3-column PhotoKit grid or inline camera, with shared-element photo flight back into the composer. Use when implementing iOS 26 Liquid Glass attachment pickers, morphing popovers, or recreating the OpenAI / Grok iOS 26 file picker.
 ---
 
-# Morphing Attachment Picker (iOS 26)
+# Morphing Attachment Picker (iOS 26 Liquid Glass)
 
-Build a native SwiftUI attachment picker where a composer's `+` button morphs directly into a 3-row Liquid Glass popover menu and expands into a concentric floating 3-column photo grid or inline camera viewfinder.
+Build a native SwiftUI attachment picker where a composer's `+` button morphs directly into a 3-row Liquid Glass menu, expands into a concentric floating 3-column photo grid or inline camera viewfinder, and flies selected photos straight into the composer strip as the glass collapses back into `+`.
 
 ## Measured Geometry (390x844 pt @3x Baseline)
 
@@ -19,39 +19,26 @@ Build a native SwiftUI attachment picker where a composer's `+` button morphs di
 | Photo grid | `3` columns, `1:1` square cells, `1.5 pt` spacing, ordered blue selection badges (`1`, `2`, ...) |
 | Composer thumbs | `72 x 72 pt`, `8 pt` spacing, `16 pt` continuous corner radius |
 
-## Implementation Steps
+## Non-Negotiable iOS 26 Liquid Glass Rules
 
-1. **Capture the `+` trigger anchor**: Wrap the composer and picker overlay in a shared `.coordinateSpace(name: "stage")` and publish the `+` button rect through a `PreferenceKey`.
-2. **Drive 3 states from one container**:
-   - `.closed`: `anchor` frame, corner radius `anchor.width / 2`
-   - `.menu`: `256 x 184 pt` anchored bottom-left over the `+` well (`x = max(16, anchor.minX - 10)`, `bottomY = anchor.maxY + 10`)
-   - `.photos` / `.camera`: `width = min(stageWidth - 20, 430)`, `height = min(max(stageHeight * 0.575, 440), 530)`, inset `10 pt` from physical bottom
-3. **Follow iOS 26 Liquid Glass rules**: Keep `.glassEffect(isOpen ? .regular : .identity, in: shape)` unclipped in the background and clip inner content in a sibling overlay scaled by `currentWidth / naturalWidth` from `.bottomLeading`.
-4. **Wire media pickers cleanly**:
-   - **Inline grid**: `PHCachingImageManager` + `PHAsset` (`@Environment(\.displayScale)` instead of deprecated `UIScreen.main`), showing video duration labels (`m:ss`) and ordered selection count badges.
-   - **Full library handoff**: Present SwiftUI `PhotosPicker` from the bottom-right `All Photos` glass pill.
-   - **Files**: Bridge `UIDocumentPickerViewController` via `UIViewControllerRepresentable`.
-   - **Camera**: Use an inline viewfinder or `UIImagePickerController` bridge; flip front-camera preview horizontally only with `.scaleEffect(x: isFrontCamera ? -1.06 : 1.06, y: 1.06)` (never scalar negative scale).
+1. **One continuous morphing surface**: Never dismiss a menu and present a modal `.sheet`. Drive `.closed` (`34 pt` circle) -> `.menu` (`256 x 184 pt`) -> `.photos`/`.camera` (`10 pt`-inset floating card) from one `RoundedRectangle(cornerRadius:style: .continuous)`.
+2. **Never animate `.opacity` on `.glassEffect(_:in:)`**: Animating opacity on a glass view breaks iOS 26 backdrop refraction. Transition `.regular` <-> `.identity` instead.
+3. **Unclipped glass, clipped sibling overlay**: Never apply `.clipped()` directly to the `.glassEffect` layer (it cuts off the specular rim). Keep glass unclipped on the background shape and clip inner content in a sibling `.overlay` with `.clipShape(shape)`.
+4. **Natural-size transform scaling**: Render inner views (menu, grid, camera) at their full natural size and scale by `currentWidth / naturalWidth` anchored to `.bottomLeading` so text never re-wraps and grid cells never reflow mid-spring.
+5. **Morphing floating controls**: Wrap the bottom `<` back button and `All Photos` / `Add N Photos` pill in a `GlassEffectContainer` with `.glassEffectID(_:in:)` so the pill reshapes fluidly as selection count changes.
 
-## SwiftUI Pitfalls to Avoid
+## Shared-Element Photo Flight & System Pickers
 
-- **Presentation collisions**: Never stack `.photosPicker`, `.sheet`, and `.fullScreenCover` on the same view node—attach each presentation modifier to a separate sibling or child view.
-- **Swift 6 strict concurrency**: Mark `UIImagePickerControllerDelegate` and `UIDocumentPickerDelegate` callbacks `nonisolated` and hop back with `MainActor.assumeIsolated`:
+- **Shared coordinate space**: Wrap the composer, morphing picker, and flight overlay in `.coordinateSpace(name: "stage")`. Capture `+` trigger, grid cell, and composer slot rects with `PreferenceKey`s.
+- **Flight on confirm**: Keep newly appended composer thumbnails hidden (`opacity(0)`) while in flight, animate a transient overlay from source cell rect -> composer slot rect (`.spring(duration: 0.44, bounce: 0.14)`), and collapse the sheet back into `+` (`.spring(duration: 0.34, bounce: 0.0)`).
+- **Avoid presentation collisions**: Attach `.photosPicker`, `.sheet`, and `.fullScreenCover` to separate view nodes—never stack multiple presentation modifiers on the same view.
+- **Front camera mirroring**: Flip horizontally only with `.scaleEffect(x: isFrontCamera ? -1.06 : 1.06, y: 1.06)` (never scalar negative scale).
+- **Swift 6 & iOS 26 hygiene**:
+  - Use `@Environment(\.displayScale)` instead of deprecated `UIScreen.main`.
+  - Mark `UIImagePickerControllerDelegate` / `UIDocumentPickerDelegate` callbacks `nonisolated` and bridge back with `MainActor.assumeIsolated`.
+  - Hide inactive state views with `.accessibilityHidden(state != .target)` and assign distinct `.accessibilityIdentifier` values (`"photos-back"`, `"camera-back"`).
 
-```swift
-nonisolated func documentPicker(
-    _ controller: UIDocumentPickerViewController,
-    didPickDocumentsAt urls: [URL]
-) {
-    MainActor.assumeIsolated {
-        onPick(urls)
-    }
-}
-```
+## Additional Resources
 
-- **Accessibility isolation**: Apply `.accessibilityHidden(state != .photos)` on inactive state views and distinct `.accessibilityIdentifier` values (`"photos-back"`, `"camera-back"`) so VoiceOver and UI tests target only the visible controls.
-
-## Reference Implementation
-
-Full single-file drop-in, Swift Package, and runnable Xcode demo app:
-[Alhwyn/morphing-attachment-picker](https://github.com/Alhwyn/morphing-attachment-picker)
+- Copy-paste SwiftUI glass, `GlassEffectContainer`, shared-element flight, Swift 6 UIKit delegate, and spring presets: [references/liquid-glass-morphing.md](references/liquid-glass-morphing.md)
+- Full reference implementation (single-file drop-in, Swift Package, and demo app): [Alhwyn/morphing-attachment-picker](https://github.com/Alhwyn/morphing-attachment-picker)
